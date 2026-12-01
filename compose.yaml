@@ -255,6 +255,7 @@ services:
       VPN_SERVICE_PROVIDER: nordvpn
       VPN_TYPE: wireguard
       SERVER_COUNTRIES: Netherlands,Switzerland
+      SERVER_CATEGORIES: P2P  # NordVPN's torrent-enabled servers (gluetun's category name)
       FIREWALL_INPUT_PORTS: "9091"  # Traefik (host, via the media gateway) to the RPC
       HTTP_CONTROL_SERVER_ADDRESS: "127.0.0.1:8000"
       # 200 only while the tunnel passes gluetun's own checks; transmission's healthcheck uses it.
