@@ -209,6 +209,8 @@ secrets:
     file: /opt/secrets/nas-stack/duplicati_webservice_password
   homeassistant_secrets:
     file: /opt/secrets/nas-stack/homeassistant_secrets_yaml
+  nordvpn_wireguard_key:
+    file: /opt/secrets/nas-stack/nordvpn_wireguard_key
 
 # =============================================================================
 # NETWORKS
@@ -295,6 +297,36 @@ services:
   #     retries: 3
   #     start_period: 30s
 
+  gluetun:
+    image: qmcgaw/gluetun:v3.40.0   # pin by digest like the rest
+    container_name: gluetun
+    runtime: runc                   # needs NET_ADMIN + /dev/net/tun, so it can't run under gVisor
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun:/dev/net/tun]
+    security_opt: [no-new-privileges:true]
+    networks:
+      media:
+        aliases: [transmission]     # *arr apps keep using http://transmission:9091
+    secrets:
+      - source: nordvpn_wireguard_key
+        target: wireguard_private_key   # gluetun reads /run/secrets/wireguard_private_key
+    environment:
+      TZ: Europe/Athens
+      VPN_SERVICE_PROVIDER: nordvpn
+      VPN_TYPE: wireguard
+      SERVER_COUNTRIES: Netherlands,Switzerland
+      FIREWALL_INPUT_PORTS: "9091"  # lets Traefik reach the RPC port through the kill switch
+      HTTP_CONTROL_SERVER_ADDRESS: "127.0.0.1:8000"
+    labels:                         # Traefik labels move here from transmission
+      - traefik.enable=true
+      - traefik.docker.network=media
+      - traefik.http.routers.transmission.rule=Host(`transmission.xhaos.info`)
+      - traefik.http.routers.transmission.entrypoints=websecure
+      - traefik.http.routers.transmission.tls.certresolver=letsencrypt
+      - traefik.http.routers.transmission.middlewares=default-chain@file
+      - traefik.http.services.transmission.loadbalancer.server.port=9091
+    restart: unless-stopped
+
   # ---------------------------------------------------------------------------
   # Transmission - BitTorrent client under gVisor, on trial to replace qBittorrent
   # ---------------------------------------------------------------------------
@@ -315,6 +347,10 @@ services:
       - no-new-privileges:true
     networks:
       - media
+    network_mode: service:gluetun  
+    depends_on:
+      gluetun:
+        condition: service_healthy
     environment:
       - TZ=Europe/Athens
       - PEERPORT=51413
