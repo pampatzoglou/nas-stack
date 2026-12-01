@@ -680,7 +680,7 @@ services:
   # Mylar3 - Comic Management
   # ---------------------------------------------------------------------------
   mylar3:
-    image: lscr.io/linuxserver/mylar3:v0.11.0-ls274@sha256:3881071c0e7e6d1e2b2da009822f43690939c1d57f355b458770fb6f5d143c32
+    image: lscr.io/linuxserver/mylar3:v0.11.0-ls274@sha256:5e255755b8d95f8574ba4e260569f4458dffeca623c85a41b200b2440ce3a07d
     container_name: mylar3
     restart: unless-stopped
     runtime: runsc
