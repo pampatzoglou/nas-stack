@@ -46,12 +46,6 @@ volumes:
       type: none
       o: bind
       device: /media/downloads/torrent
-  # torrent_tmp:
-  #   driver: local
-  #   driver_opts:
-  #     type: tmpfs
-  #     device: tmpfs
-  #     o: size=6g,uid=1000,gid=1000
   photoprism:
     driver: local
     driver_opts:
@@ -142,12 +136,6 @@ volumes:
       type: none
       o: bind
       device: /media/volumes/freshrss
-  # qbittorrent:
-  #   driver: local
-  #   driver_opts:
-  #     type: none
-  #     o: bind
-  #     device: /media/volumes/qbittorrent
   transmission:
     driver: local
     driver_opts:
@@ -244,65 +232,15 @@ networks:
 # (default-chain, secure-headers, compress, lan-only, retry) are in its file provider: `@file`.
 services:
   # ---------------------------------------------------------------------------
-  # qBittorrent
+  # gluetun - NordVPN WireGuard tunnel and kill switch for transmission
   # ---------------------------------------------------------------------------
-  # qbittorrent:
-  #   image: lscr.io/linuxserver/qbittorrent:5.2.4_v2.0.15-ls479@sha256:b111319eb7fb541edc2b1c1df9cf82e68cfffd694caa9ed5e8a0eb78a5112533
-  #   container_name: qbittorrent
-  #   restart: unless-stopped
-  #   # Not runsc: libtorrent's listen sockets fail with "bind: Not supported" (EOPNOTSUPP), no peers.
-  #   user: "1000:1000"  # PUID/PGID cannot apply on a read-only rootfs
-  #   read_only: true
-  #   tmpfs:
-  #     - /run:exec,uid=1000,gid=1000,mode=0755
-  #     - /tmp:uid=1000,gid=1000,mode=0755
-  #   cap_drop:
-  #     - ALL
-  #   security_opt:
-  #     - no-new-privileges:true
-  #   networks:
-  #     - media
-  #   environment:
-  #     - TZ=Europe/Athens
-  #     - WEBUI_PORT=8080
-  #     - TORRENTING_PORT=51413
-  #   volumes:
-  #     - qbittorrent:/config
-  #     - torrent:/downloads
-  #     - torrent_tmp:/downloads/incomplete
-  #   expose:
-  #     - 8080
-  #   ports:
-  #     - 51413:51413
-  #     - 51413:51413/udp
-  #   labels:
-  #     - "service.group=media"
-  #     - "service.name=torrent-client"
-  #     - "service.type=web"
-  #     - "service.description=qBittorrent - BitTorrent Client"
-  #     - "service.port=8080"
-  #     - "traefik.enable=true"
-  #     - "traefik.http.routers.qbittorrent.rule=Host(`qbittorrent.xhaos.info`)"
-  #     - "traefik.http.routers.qbittorrent.entrypoints=websecure"
-  #     - "traefik.http.routers.qbittorrent.tls=true"
-  #     - "traefik.http.routers.qbittorrent.tls.certresolver=letsencrypt"
-  #     - "traefik.http.routers.qbittorrent.tls.domains[0].main=qbittorrent.xhaos.info"
-  #     - "traefik.http.services.qbittorrent.loadbalancer.server.port=8080"
-  #     - "traefik.http.middlewares.qbittorrent-headers.headers.customrequestheaders.X-Forwarded-Host=qbittorrent.xhaos.info"
-  #     - "traefik.http.routers.qbittorrent.middlewares=qbittorrent-headers@docker,default-chain@file"
-  #   healthcheck:
-  #     test: ["CMD-SHELL", "curl -f http://localhost:8080 || exit 1"]
-  #     interval: 30s
-  #     timeout: 10s
-  #     retries: 3
-  #     start_period: 30s
-
   gluetun:
-    image: qmcgaw/gluetun:vX.Y.Z@sha256:...
+    image: qmcgaw/gluetun:v3.40.0@sha256:8ec31c4b83e1f3173d43728f78a4a7ad45237fef366a4b5461e5aee93f517fba
     container_name: gluetun
     restart: unless-stopped
     runtime: runc  # needs NET_ADMIN + /dev/net/tun
-    cap_drop: [ALL]
+    # No cap_drop: gluetun runs as root and relies on Docker's default capabilities beyond
+    # NET_ADMIN (file ownership, privilege drop for child processes, iptables).
     cap_add: [NET_ADMIN]
     devices: [/dev/net/tun:/dev/net/tun]
     security_opt: [no-new-privileges:true]
@@ -319,6 +257,11 @@ services:
       SERVER_COUNTRIES: Netherlands,Switzerland
       FIREWALL_INPUT_PORTS: "9091"  # Traefik (host, via the media gateway) to the RPC
       HTTP_CONTROL_SERVER_ADDRESS: "127.0.0.1:8000"
+      # 200 only while the tunnel passes gluetun's own checks; transmission's healthcheck uses it.
+      HEALTH_SERVER_ADDRESS: "127.0.0.1:9999"
+    # transmission shares this network namespace, so its ports are declared here.
+    expose:
+      - 9091
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.transmission.rule=Host(`transmission.xhaos.info`)"
@@ -330,14 +273,18 @@ services:
       - "traefik.http.routers.transmission.middlewares=default-chain@file"
 
   # ---------------------------------------------------------------------------
-  # Transmission - BitTorrent client under gVisor, on trial to replace qBittorrent
+  # Transmission - BitTorrent client under gVisor, all traffic through gluetun
   # ---------------------------------------------------------------------------
-  # Peer port 51414 while qBittorrent holds 51413; take 51413 over at cutover.
+  # Shares gluetun's network namespace: no networks/expose/ports here (Docker rejects them), and
+  # Traefik routes to it through gluetun's labels. NordVPN has no port forwarding, so no inbound
+  # peer port.
   transmission:
     image: lscr.io/linuxserver/transmission:4.0.6-r4-ls311@sha256:991b4aed6213fa04e93701523d6303deba8c13dc3d351b2f8cc7178e823fdd20
     container_name: transmission
     restart: unless-stopped
-    runtime: runsc-hostnet  # gVisor's own netstack would bypass gluetun's routes and kill switch
+    # The host's runsc runs with --network=host (provision-server's daemon.json): gVisor uses
+    # gluetun's namespace stack, so its routes and kill switch apply. Its own netstack would not.
+    runtime: runsc
     network_mode: service:gluetun
     depends_on:
       gluetun:
@@ -365,28 +312,19 @@ services:
         volume:
           nocopy: true
       - torrent:/downloads
-    expose:
-      - 9091
-    ports:
-      - 51413:51413
-      - 51413:51413/udp
     labels:
       - "service.group=media"
       - "service.name=torrent-client"
       - "service.type=web"
       - "service.description=Transmission - BitTorrent Client"
       - "service.port=9091"
-      - "traefik.enable=true"
-      - "traefik.http.routers.transmission.rule=Host(`transmission.xhaos.info`)"
-      - "traefik.http.routers.transmission.entrypoints=websecure"
-      - "traefik.http.routers.transmission.tls=true"
-      - "traefik.http.routers.transmission.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.transmission.tls.domains[0].main=transmission.xhaos.info"
-      - "traefik.http.services.transmission.loadbalancer.server.port=9091"
-      - "traefik.http.routers.transmission.middlewares=default-chain@file"
     healthcheck:
-      # A port check: with RPC auth on, every HTTP path answers 401, which curl -f counts as down.
-      test: ["CMD-SHELL", "nc -z localhost 9091 || exit 1"]
+      # RPC: a port check, since with auth on every path answers 401, which curl -f counts as down.
+      # Tunnel: gluetun's health server, over the shared namespace. Fails if the tunnel is down or
+      # gluetun restarted and left this container in a dead namespace.
+      test:
+        - CMD-SHELL
+        - nc -z localhost 9091 && wget -qO /dev/null -T 5 http://127.0.0.1:9999 || exit 1
       interval: 30s
       timeout: 10s
       retries: 3
@@ -510,8 +448,6 @@ services:
     networks:
       - media
     depends_on:
-      transmission:
-        condition: service_healthy
       prowlarr:
         condition: service_healthy
     environment:
@@ -564,8 +500,6 @@ services:
     networks:
       - media
     depends_on:
-      transmission:
-        condition: service_healthy
       prowlarr:
         condition: service_healthy
     environment:
@@ -671,8 +605,6 @@ services:
     networks:
       - media
     depends_on:
-      transmission:
-        condition: service_healthy
       prowlarr:
         condition: service_healthy
     environment:
@@ -1186,7 +1118,7 @@ services:
         target: /config/secrets.yaml
     volumes:
       - homeassistant:/config
-      - ./config/homeassistant/configuration.yaml:/config/configuration.yaml
+      - ./config/homeassistant/configuration.yaml:/config/configuration.yaml:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8123/"]
       interval: 30s

@@ -46,6 +46,26 @@ provisioned by Ansible in
   | `duplicati_settings_encryption_key`    | duplicati               |
   | `duplicati_webservice_password`        | duplicati               |
   | `homeassistant_secrets_yaml`           | home-assistant (`secrets.yaml`) |
+  | `nordvpn_wireguard_key`                | gluetun (NordVPN WireGuard private key; transmission's tunnel) |
+
+## Transmission VPN
+
+Transmission runs in gluetun's network namespace (`network_mode: service:gluetun`), so all its
+traffic goes through the NordVPN WireGuard tunnel, and gluetun's firewall blocks everything else.
+Traefik reaches the WebUI through gluetun's labels. NordVPN has no port forwarding, so there is no
+inbound peer port.
+
+To verify the kill switch after a change:
+
+```sh
+docker exec transmission wget -qO- https://ipinfo.io/ip         # a NordVPN IP, not the home IP
+docker stop gluetun
+docker exec transmission wget -qO- -T 5 https://ipinfo.io/ip    # must fail
+docker start gluetun && docker restart transmission
+```
+
+If gluetun restarts by itself, transmission is left in a dead network namespace and its
+healthcheck turns unhealthy; `docker restart transmission` rejoins gluetun's new one.
 
 ## Changing the stack
 
