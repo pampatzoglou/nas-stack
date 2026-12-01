@@ -465,7 +465,7 @@ services:
   # Radarr - Movie Management
   # ---------------------------------------------------------------------------
   radarr:
-    image: linuxserver/radarr:6.4.4.10685-ls319@sha256:2fce439bf4e1001b55b58eac915918ed101fa51ed2d396475ecc4c99c70062c2
+    image: linuxserver/radarr:6.4.4.10685-ls319@sha256:7dfd049e79c00b16fbc29c3f5d96a9e7b9e73a23930b4c5b3c4541d60b366814
     container_name: radarr
     restart: unless-stopped
     runtime: runsc
