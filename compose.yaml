@@ -1082,7 +1082,7 @@ services:
   # Duplicati - Backups
   # ---------------------------------------------------------------------------
   duplicati:
-    image: lscr.io/linuxserver/duplicati:v2.4.0.1_stable_2026-10-07-ls312@sha256:4f682e9dd5413a1c3d3412d4be74b67a1ec2650b0bcafcf6df1fb4df8dbee938
+    image: lscr.io/linuxserver/duplicati:v2.4.0.1_stable_2026-10-07-ls312@sha256:1a53819a0cd6aaaa4245d5064a55d9797c1f4c8565ffd3bddc001a2290c8ed02
     container_name: duplicati
     restart: unless-stopped
     read_only: true  # no non-root support: runs as abc 911:1001, PUID/PGID ignored
