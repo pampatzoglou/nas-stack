@@ -112,12 +112,12 @@ volumes:
       type: none
       o: bind
       device: /media/volumes/prowlarr
-  mylar3:
+  bookshelf:
     driver: local
     driver_opts:
       type: none
       o: bind
-      device: /media/volumes/mylar3
+      device: /media/volumes/bookshelf
   jellyfin:
     driver: local
     driver_opts:
@@ -639,24 +639,23 @@ services:
       start_period: 60s
 
   # ---------------------------------------------------------------------------
-  # Mylar3 - Comic Management
+  # Bookshelf - Book Management (Readarr fork; upstream Readarr retired 2025-06)
   # ---------------------------------------------------------------------------
-  mylar3:
-    image: lscr.io/linuxserver/mylar3:v0.11.0-ls274@sha256:5e255755b8d95f8574ba4e260569f4458dffeca623c85a41b200b2440ce3a07d
-    container_name: mylar3
+  # LSIO baseimage-alpine with the old docker-readarr s6 scripts, so it takes the same non-root,
+  # read-only setup as the other arrs. Hardcover tags: Hardcover metadata, fresh DB (not
+  # Readarr-compatible). Prowlarr adds it as a "Readarr" app.
+  bookshelf:
+    image: ghcr.io/pennydreadful/bookshelf:hardcover-v0.4.21.182@sha256:67498dd5ece516867d72ee642abd6c1a66b36a135c8f7da0127109564372beb1
+    container_name: bookshelf
     restart: unless-stopped
     runtime: runsc
-    read_only: true  # no non-root support: runs as abc 911:1001, PUID/PGID ignored
+    user: "1000:1000"  # PUID/PGID cannot apply on a read-only rootfs
+    read_only: true
     tmpfs:
-      - /run:exec,uid=1000,gid=1000,mode=0755
-      - /tmp:mode=1777  # abc (911) writes here; 1000-owned 0755 shuts it out
+      - /run:exec,uid=1000,gid=1000,mode=0755  # TMPDIR=/run/readarr-temp
+      - /tmp:uid=1000,gid=1000,mode=0755
     cap_drop:
       - ALL
-    cap_add:
-      - CHOWN
-      - SETUID
-      - SETGID
-      - DAC_OVERRIDE
     security_opt:
       - no-new-privileges:true
     networks:
@@ -666,29 +665,30 @@ services:
         condition: service_healthy
     environment:
       - TZ=Europe/Athens
+      - UMASK=022
     volumes:
-      - mylar3:/config
-      - comics:/comics
+      - bookshelf:/config
+      - books:/books
       - torrent:/downloads
-      - usenet:/downloads/usenet
+      - usenet:/downloads/usenet  # nzbget's /downloads: needs a remote path mapping
     expose:
-      - 8090
+      - 8787
     labels:
       - "service.group=media"
-      - "service.name=comic-management"
+      - "service.name=book-management"
       - "service.type=web"
-      - "service.description=Mylar3 - Comic Collection Manager"
-      - "service.port=8090"
+      - "service.description=Bookshelf - Book Collection Manager (Readarr fork)"
+      - "service.port=8787"
       - "traefik.enable=true"
-      - "traefik.http.routers.mylar3.rule=Host(`mylar3.xhaos.info`)"
-      - "traefik.http.routers.mylar3.entrypoints=websecure"
-      - "traefik.http.routers.mylar3.tls=true"
-      - "traefik.http.routers.mylar3.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.mylar3.tls.domains[0].main=mylar3.xhaos.info"
-      - "traefik.http.services.mylar3.loadbalancer.server.port=8090"
-      - "traefik.http.routers.mylar3.middlewares=default-chain@file"
+      - "traefik.http.routers.bookshelf.rule=Host(`bookshelf.xhaos.info`)"
+      - "traefik.http.routers.bookshelf.entrypoints=websecure"
+      - "traefik.http.routers.bookshelf.tls=true"
+      - "traefik.http.routers.bookshelf.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.bookshelf.tls.domains[0].main=bookshelf.xhaos.info"
+      - "traefik.http.services.bookshelf.loadbalancer.server.port=8787"
+      - "traefik.http.routers.bookshelf.middlewares=default-chain@file"
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8090 || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8787/ping || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
