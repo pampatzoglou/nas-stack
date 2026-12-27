@@ -154,6 +154,12 @@ volumes:
       type: none
       o: bind
       device: /media/downloads/usenet
+  book-ingest:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /media/downloads/book-ingest
   calibre-web:
     driver: local
     driver_opts:
@@ -643,7 +649,8 @@ services:
   # ---------------------------------------------------------------------------
   # LSIO baseimage-alpine with the old docker-readarr s6 scripts, so it takes the same non-root,
   # read-only setup as the other arrs. Hardcover tags: Hardcover metadata, fresh DB (not
-  # Readarr-compatible). Prowlarr adds it as a "Readarr" app.
+  # Readarr-compatible). Prowlarr adds it as a "Readarr" app. It never writes the Calibre library:
+# its root folder is CWA's ingest dir, so imported books show as missing here afterwards.
   bookshelf:
     image: ghcr.io/pennydreadful/bookshelf:hardcover-v0.4.21.182@sha256:67498dd5ece516867d72ee642abd6c1a66b36a135c8f7da0127109564372beb1
     container_name: bookshelf
@@ -668,7 +675,7 @@ services:
       - UMASK=022
     volumes:
       - bookshelf:/config
-      - books:/books
+      - book-ingest:/books  # root folder: CWA imports and removes; the library is CWA's
       - torrent:/downloads
       - usenet:/downloads/usenet  # nzbget's /downloads: needs a remote path mapping
     expose:
@@ -695,21 +702,21 @@ services:
       start_period: 60s
 
   # ---------------------------------------------------------------------------
-  # Calibre-Web - Book Library
+  # Calibre-Web-Automated - Book Library, OPDS and KOReader sync
   # ---------------------------------------------------------------------------
+  # Calibre-Web plus ingest/convert, and a KOSync server at /kosync. Imports whatever lands in
+  # book-ingest (Bookshelf's root folder) into the Calibre library, deleting it from ingest.
+  # s6 image that starts as root and drops to PUID/PGID, so no read_only or `user:`.
   calibre-web:
-    image: lscr.io/linuxserver/calibre-web:0.6.27-ls404@sha256:80b2a77b5925441c76607619fd406694570a50a0e32c229198dbb39e72da6fed
+    image: crocodilestick/calibre-web-automated:v4.0.8@sha256:1297be5207318acea7030884a2d283ef3e805c745eaeaa4c5602bc3dc9b7f47a
     container_name: calibre-web
     restart: unless-stopped
     runtime: runsc
-    read_only: true  # no non-root support: runs as abc 911:1001, PUID/PGID ignored
-    tmpfs:
-      - /run:exec,uid=1000,gid=1000,mode=0755
-      - /tmp:mode=1777  # abc (911) writes here; 1000-owned 0755 shuts it out
     cap_drop:
       - ALL
     cap_add:
       - CHOWN
+      - FOWNER
       - SETUID
       - SETGID
       - DAC_OVERRIDE
@@ -719,16 +726,24 @@ services:
       - media
     environment:
       - TZ=Europe/Athens
+      - PUID=1000
+      - PGID=1000
+      - CWA_PORT_OVERRIDE=8083
+      - NETWORK_SHARE_MODE=false
+      # gVisor gets no inotify events for writes from other containers (Bookshelf) to a shared
+      # bind mount, so watch ingest by polling.
+      - CWA_WATCH_MODE=poll
     volumes:
       - calibre-web:/config
-      - books:/books
+      - books:/calibre-library
+      - book-ingest:/cwa-book-ingest
     expose:
       - 8083
     labels:
       - "service.group=media"
       - "service.name=book-library"
       - "service.type=web"
-      - "service.description=Calibre-Web - Book Library Web UI"
+      - "service.description=Calibre-Web-Automated - Book Library, OPDS and KOReader sync"
       - "service.port=8083"
       - "traefik.enable=true"
       - "traefik.http.routers.calibre.rule=Host(`calibre.xhaos.info`)"
@@ -743,7 +758,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 60s
+      start_period: 120s
 
   # ---------------------------------------------------------------------------
   # Flaresolverr - proxy server to bypass Cloudflare protection
