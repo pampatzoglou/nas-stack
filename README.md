@@ -67,6 +67,25 @@ docker start gluetun && docker restart transmission
 If gluetun restarts by itself, transmission is left in a dead network namespace and its
 healthcheck turns unhealthy; `docker restart transmission` rejoins gluetun's new one.
 
+## Books and the e-reader
+
+Calibre-Web-Automated (service `calibre-web`, `calibre.xhaos.info`) owns the Calibre library in
+`/media/books`. Bookshelf's root folder is `/books`, which is `/media/downloads/book-ingest`: CWA
+imports, converts to EPUB and then deletes whatever lands there, so books show as missing in
+Bookshelf after import. Bookshelf never writes the library itself.
+
+The ingest directory must exist and be owned by `1000:1000`:
+
+```sh
+sudo install -d -o 1000 -g 1000 /media/downloads/book-ingest
+```
+
+KOReader (PocketBook) setup, with a CWA user that has the download permission:
+
+- **Library**: Search → OPDS catalog → add `https://calibre.xhaos.info/opds`, basic-auth login.
+- **Progress sync**: install the plugin from `https://calibre.xhaos.info/kosync`, then point it at
+  the same server and user. KOReader supports a single sync server.
+
 ## Changing the stack
 
 Commit and push to `main`; doco-cd deploys within its poll interval (3 minutes). Failures show in

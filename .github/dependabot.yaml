@@ -18,9 +18,6 @@ updates:
         update-types:
           - minor
           - patch
-    ignore:
-      - dependency-name: "*linuxserver/calibre-web"
-        versions: [">= 1.0.0"]
 
   - package-ecosystem: github-actions
     directory: /
