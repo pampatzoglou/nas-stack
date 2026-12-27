@@ -708,7 +708,7 @@ services:
   # book-ingest (Bookshelf's root folder) into the Calibre library, deleting it from ingest.
   # s6 image that starts as root and drops to PUID/PGID, so no read_only or `user:`.
   calibre-web:
-    image: crocodilestick/calibre-web-automated:v4.0.8@sha256:1297be5207318acea7030884a2d283ef3e805c745eaeaa4c5602bc3dc9b7f47a
+    image: crocodilestick/calibre-web-automated:v4.0.8@sha256:5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679
     container_name: calibre-web
     restart: unless-stopped
     runtime: runsc
